@@ -4,6 +4,7 @@ package com.inventory.service;
 import com.inventory.DTO.Request.ReserveStock;
 
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 public interface InventoryService {
@@ -35,7 +36,7 @@ public interface InventoryService {
      * Called by the Product Module when a new item is listed.
      * Initializes the inventory ledger with 0 stock.
      */
-    void initializeInventory(UUID productId);
+    void initializeInventory(UUID productId, int Quantity);
 
     /**
      * Called when a seller adds new physical stock.
@@ -45,6 +46,6 @@ public interface InventoryService {
 
     int getStock(UUID productId);
 
-    List<List<Integer>> getTotalStockThatAdded(List<UUID> productList);
+    Map<UUID, List<Integer>> getTotalStockThatAdded(List<UUID> productList);
 
 }
