@@ -7,13 +7,8 @@ import com.Order.Client.ProductClient;
 import com.Order.dto.request.*;
 import com.Order.dto.response.*;
 
-import com.Order.entity.OrderAddress;
-import com.Order.entity.OrderItem;
-import com.Order.entity.Orders;
-import com.Order.exception.EmptyCartException;
-import com.Order.exception.OrderNotAvailabe;
-import com.Order.exception.OrderValidationException;
-import com.Order.exception.ProductIsNotAvailable;
+import com.Order.entity.*;
+import com.Order.exception.*;
 import com.Order.repository.OrderItemRepository;
 import com.Order.repository.OrderRepository;
 import com.Order.service.OrderService;
@@ -45,6 +40,7 @@ public class OrderServiceImpl implements OrderService {
     private final ProductClient productClient;
     private final PaymentClient paymentClient;
     private final InventoryClient inventoryClient;
+    private final StockReservationService stockReservationService;
 
 
     @Override
@@ -58,9 +54,9 @@ public class OrderServiceImpl implements OrderService {
         }
 
         // 2. Fetch Cart
-        List<CartInfo> cartItems = request.getCartInfoList();
+        CartInfo cartItem = request.getCartInfo();
 
-        if (cartItems == null || cartItems.isEmpty()) {
+        if (cartItem == null) {
             throw new EmptyCartException("Cannot place an order with an empty cart");
         }
 
@@ -89,53 +85,68 @@ public class OrderServiceImpl implements OrderService {
 
         BigDecimal calculatedTotal = BigDecimal.ZERO;
 
-        List<String> productIds = new ArrayList<>();
-
         List<ProductIdAndStockToReserv> list = new ArrayList<>();
 
-        for(CartInfo cartItem: cartItems) {
-            productIds.add(cartItem.getProductId().toString());
+        list.add(new ProductIdAndStockToReserv(cartItem.getProductId(), cartItem.getItemCount()));
 
-            list.add(new ProductIdAndStockToReserv(cartItem.getProductId(), cartItem.getItemCount()));
-        }
 
         //here we are supppose to update the redis
         // and get the product info so that we can create the order items with seller id etc
+
+        UUID sellerId = validateFromRedis(buyerId, cartItem.getProductId(), cartItem.getItemCount(),orderId);
+
 
         ReserveStock reserveStock = ReserveStock.builder()
                 .productInfoList(list)
                 .orderId(orderId.toString())
                 .build();
 
-        //first publish the event a
-        inventoryClient.updateStocks(reserveStock);
 
-        for (CartInfo cartItem : cartItems) {
+        BigDecimal unitPrice = cartItem.getPricePerItem();
 
-            BigDecimal unitPrice = cartItem.getPricePerItem();
+        BigDecimal subTotal = unitPrice.multiply(BigDecimal.valueOf(cartItem.getItemCount()));
 
-            BigDecimal subTotal = unitPrice.multiply(BigDecimal.valueOf(cartItem.getItemCount()));
+        calculatedTotal = calculatedTotal.add(subTotal);
 
-            calculatedTotal = calculatedTotal.add(subTotal);
+        OrderItem orderItem = OrderItem.builder()
+                .productId(cartItem.getProductId())
+                .quantity(cartItem.getItemCount())
+                .unitPriceAtPurchase(unitPrice)
+                .sellerId(sellerId)
+                .subTotal(subTotal)
+                .build();
 
-            OrderItem orderItem = OrderItem.builder()
-                    .productId(cartItem.getProductId())
-                    .quantity(cartItem.getItemCount())
-                    .unitPriceAtPurchase(unitPrice)
-                    .subTotal(subTotal)
-                    .isFlashSaleProduct(false)
-                    .build();
+        order.addOrderItem(orderItem);
 
-            order.addOrderItem(orderItem);
-        }
 
         order.setTotalAmount(calculatedTotal);
 
-        // 6. Save the Order & Clear Cart
         Orders savedOrder = orderRepository.save(order);
 
-        paymentClient.createRazorPayOrder(new OrderDetails(savedOrder.getId(), savedOrder.getTotalAmount()));
+        //first publish the event a
+
+        inventoryClient.updateStocks(reserveStock);
+
+
+//         6. Save the Order & Clear Cart
+//         Receipt PENDING -> ORDERED (with orderId). False aaya matlab deadline nikal gayi -> order mat bana.
+//        if (!stockReservationService.markOrdered(buyerId, cartItem.getProductId(), orderId)) {
+//            throw new RedisException("Reservation expired before order could be created");
+//        }
+
+
+
+//        paymentClient.createRazorPayOrder(new OrderDetails(savedOrder.getId(), savedOrder.getTotalAmount()));
         return ResponseEntity.status(HttpStatus.CREATED).body(orderId.toString());
+    }
+
+    private UUID validateFromRedis(UUID buyerId, UUID productId, int itemCount,UUID orderId) {
+        ReserveResponse res = stockReservationService.reserve(buyerId, productId, itemCount,orderId);
+
+        if (res.status() != ReserveStatus.RESERVED) {
+            throw new RedisException("Error while Reserving stock in Redis " + res.status());
+        }
+        return res.sellerId();
     }
 
     @Override

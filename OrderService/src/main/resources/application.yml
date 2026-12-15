@@ -1,0 +1,44 @@
+spring:
+  application:
+    name: OrderService
+  datasource:
+    url: jdbc:postgresql://localhost:5432/AeroScaleOrderService
+    username: postgres
+    password: "Aakash@26"
+  jpa:
+    hibernate:
+      ddl-auto: update
+    show-sql: false
+    properties:
+      hibernate:
+        format_sql: true
+  data:
+    redis:
+      host: localhost
+      port: 6379
+
+server:
+  port: 8083
+
+# accesstoken setting
+jwt:
+  secret: c2VjdXJlLWZsYXNoLXNhbGUtYXV0aC1zZXJ2aWNlLXNlY3JldC1rZXktY2hhbmdlLW1lLWlcuhnc75t94g3o14ruLXByb2R1Y3Rpb24tMjU2Yml0huihnyYGfeg9rygt674r7y3cgt497xo834gxyg
+  access-token-expiration-ms: 90000000
+  issuer: AeroScale-auth-service
+  # refreshToken setting
+  refresh-token-expiration-ms: 604800000
+  refresh-token-byteLength: 64
+
+# Cloudinary Settings
+cloudinary:
+  cloud-name: dtae38y4y
+  api-key: "147415265825489"
+  api-secret: j_690VengW2qpuM0rZZGzRBPFiA
+
+# Razorpay API Credentials (required by OrderServiceImpl)
+razorpay-key: rzp_test_yourKeyHere
+
+reservation:
+  order-window-seconds: 20
+  receipt-ttl-seconds: 7200
+  expiry.poll-ms: 1000
